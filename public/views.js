@@ -3,6 +3,37 @@ const VITAL_FIELDS = [['td_sistol', 'TD Sistol (mmHg)'], ['td_diastol', 'TD Dias
 const vitalInputs = (k = {}) => `<div class="grid vital wide">${VITAL_FIELDS.map(([n, l]) => field(n, l, { type: 'number', value: k[n] })).join('')}</div>`;
 const vitalText = (k) => [k.td_sistol && `TD ${k.td_sistol}/${k.td_diastol || '-'}`, k.nadi && `N ${k.nadi}`, k.rr && `RR ${k.rr}`, k.suhu && `S ${k.suhu}°C`, k.spo2 && `SpO2 ${k.spo2}%`, k.bb && `BB ${k.bb}kg`, k.tb && `TB ${k.tb}cm`].filter(Boolean).join(' • ');
 
+/* ---------- Format resep ---------- */
+const signa = (i) => [i.dosis, i.aturan_pakai, i.cara, i.catatan].filter(Boolean).join(', ');
+const namaObat = (i) => `${i.nama} ${i.kekuatan} ${i.sediaan}`;
+function umurLengkap(lahir, pada) {
+  const a = new Date(lahir + 'T00:00:00Z'), b = new Date(pada + 'T00:00:00Z');
+  let th = b.getUTCFullYear() - a.getUTCFullYear(), bl = b.getUTCMonth() - a.getUTCMonth(), hr = b.getUTCDate() - a.getUTCDate();
+  if (hr < 0) { bl -= 1; hr += new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), 0)).getUTCDate(); if (hr < 0) hr = b.getUTCDate(); }
+  if (bl < 0) { th -= 1; bl += 12; }
+  return `${th} th ${bl} bl ${hr} hr`;
+}
+const kopHtml = (k) => `<div class="kop"><h2>${esc(k.nama)}</h2><div class="kop-line"><span>${esc(k.alamat)}</span><span>${k.telepon ? 'Telp. ' + esc(k.telepon) : ''}</span></div></div>`;
+
+function resepHtml(d) {
+  const p = d.pasien;
+  return `<div class="paper resep">${kopHtml(d.kop)}<h2 class="judul">RESEP OBAT</h2><div class="kanan"><b>${tgl(d.tanggal)}</b></div>
+    <div class="muted">${esc(d.resep.no_resep)}${d.resep.revisi > 1 ? ' • Revisi ' + d.resep.revisi : ''}</div>
+    ${d.resep.items.map((i) => `<div class="rx"><b>R/</b><div>${esc(namaObat(i))}${[i.dosis, i.aturan_pakai, i.cara, i.catatan].filter(Boolean).map((t) => `<div class="sig">${esc(t)}</div>`).join('')}</div><span>${i.jumlah} ${esc(i.sediaan)}</span></div>`).join('')}
+    <dl class="identitas">${[['Nama Pasien', p.nama], ['No. RM', p.no_rm], ['Dokter', d.dokter.nama], ['Umur', umurLengkap(p.tgl_lahir, d.tanggal)], ['BB', d.bb ? d.bb + ' kg' : '-'], ['Alergi', p.alergi || '-']].map(([k, v]) => `<dt>${k}</dt><dd>: ${esc(v)}</dd>`).join('')}</dl>
+    <div class="sign">Dokter,<br><br><br><b>${esc(d.dokter.nama)}</b><br>SIP: ${esc(d.dokter.no_sip)}</div></div>`;
+}
+
+function ringkasanHtml(d) {
+  const p = d.pasien;
+  return `<div class="paper">${kopHtml(d.kop)}<h3>RINGKASAN REKAM MEDIS</h3><p><b>${esc(p.nama)}</b> (${esc(p.no_rm)}) • ${p.jk} • ${umur(p.tgl_lahir)} th<br>Alergi: ${esc(p.alergi || '-')}</p>
+    <table class="ringkas"><thead><tr><th>Tanggal / Dokter</th><th>Keluhan &amp; Vital</th><th>Diagnosa</th><th>Terapi</th></tr></thead><tbody>${d.kunjungan.filter((v) => v.kunjungan.status !== 'BATAL').map((v) => `<tr>
+      <td>${tgl(v.kunjungan.tanggal)}<br>${esc(v.dokter_nama)}${v.kunjungan.status !== 'FINAL' ? '<br><i>Belum final</i>' : ''}</td>
+      <td>${esc(v.soap ? v.soap.subjective : v.kunjungan.keluhan_awal)}<br>${esc(vitalText(v.kunjungan))}</td>
+      <td>${v.diagnosa.map((x) => esc(`${x.kode_icd10} ${x.nama}`)).join('<br>') || '-'}</td>
+      <td>${(v.resep ? v.resep.items : []).map((i) => esc(`${namaObat(i)} (${signa(i)})`)).join('<br>') || '-'}${v.soap && v.soap.nonfarmakologi ? '<br><i>' + esc(v.soap.nonfarmakologi) + '</i>' : ''}${v.adendum.length ? '<br><b>Adendum:</b> ' + v.adendum.map((a) => esc(a.isi)).join('; ') : ''}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 /* ---------- Antrean ---------- */
 function antreanTable(el, list, reload) {
   const u = state.user;
@@ -14,7 +45,7 @@ function antreanTable(el, list, reload) {
       if (mine && k.resep_status === 'DIKEMBALIKAN') acts.push(btn('revisi', k.id, 'Revisi Resep', 'cta'));
       acts.push(btn('riwayat', k.pasien.id, 'Riwayat', 'ghost'));
     } else {
-      if (k.status === 'MENUNGGU' || k.status === 'DIPERIKSA') acts.push(btn('vital', k.id, 'Ubah Vital', 'soft'));
+      if (k.status === 'MENUNGGU') acts.push(btn('vital', k.id, 'Ubah Vital', 'soft'));
       if (k.status === 'MENUNGGU') acts.push(btn('batal', k.id, 'Batalkan', 'ghost'));
       if (k.status === 'FINAL') {
         acts.push(btn('resume', k.id, 'Cetak Resume', 'ghost'));
@@ -25,7 +56,7 @@ function antreanTable(el, list, reload) {
       `<div><b>${esc(k.pasien.nama)}</b><br><span class="mono muted">${esc(k.pasien.no_rm)}</span> ${alergi(k.pasien.alergi)}<div class="muted">${esc(vitalText(k))}</div></div>`,
       esc(k.dokter_nama), `<div>${chip(k.status)}${k.resep_status === 'DIKEMBALIKAN' ? '<br>' + chip('DIKEMBALIKAN') : ''}</div>`, `<div class="row">${acts.join('') || '-'}</div>`];
   }))}</div>`;
-  on(el, 'periksa', (id) => go('periksa', { id }));
+  on(el, 'periksa', (id) => go('periksa', { id, mulai: true }));
   on(el, 'revisi', (id) => go('periksa', { id }));
   on(el, 'riwayat', (pasien_id) => go('riwayat', { pasien_id }));
   on(el, 'resume', (id) => cetak(id, 'resume'));
@@ -42,13 +73,13 @@ Views.antrean = async (el) => {
   el.innerHTML = header('Daftar Antrean', 'Antrean per dokter', btn('refresh', '', 'Segarkan', 'ghost')) +
     `<form class="card grid">${field('tanggal', 'Tanggal', { type: 'date', value: hariIni() })}${field('dokter_id', 'Dokter', { options: [['', 'Semua Dokter']] })}${field('status', 'Status', { options: [['', 'Semua'], ...['MENUNGGU', 'DIPERIKSA', 'FINAL', 'BATAL'].map((s) => [s, s])] })}</form><div data-list></div>`;
   const form = $('form', el), list = $('[data-list]', el);
-  const reload = () => load(list, () => api('listAntrean', values(form)), (d) => antreanTable(list, d, reload), 'Antrean kosong');
+  const reload = () => load(list, () => api('listAntrean', values(form)), (d) => antreanTable(list, d, reload), 'Antrean kosong', 'antrean' + JSON.stringify(values(form)));
   form.onchange = reload;
   form.onsubmit = (e) => e.preventDefault();
   on(el, 'refresh', reload);
   reload();
   await run(null, async () => {
-    (await api('listMaster', { type: 'dokter' })).forEach((d) => form.elements.dokter_id.add(new Option(d.nama, d.id)));
+    (await getKatalog()).dokter.forEach((d) => form.elements.dokter_id.add(new Option(d.nama, d.id)));
   });
 };
 
@@ -68,7 +99,7 @@ Views.dashboard = (el) => {
       if (d.antrean.length) antreanTable(q, d.antrean, reload);
       else q.innerHTML = '<div class="card state">Belum ada kunjungan hari ini</div>';
     }
-  });
+  }, '', 'dashboard');
   on(el, 'refresh', reload);
   reload();
 };
@@ -101,7 +132,7 @@ Views.pendaftaran = (el) => {
   const form = $('form', el), hasil = $('[data-hasil]', el), panel = $('[data-kunjungan]', el);
 
   async function pilih(p) {
-    await load(panel, () => api('listMaster', { type: 'dokter' }), (dokter) => {
+    await load(panel, async () => (await getKatalog()).dokter, (dokter) => {
       panel.innerHTML = `<form class="card lemon"><h2>Tanda Vital &amp; Keluhan</h2><p><b>${esc(p.nama)}</b> <span class="mono">${esc(p.no_rm)}</span></p><div class="grid two">
         ${field('dokter_id', 'Dokter tujuan *', { wide: true, options: [['', 'Pilih dokter'], ...dokter.map((d) => [d.id, d.nama])] })}
         ${field('keluhan_awal', 'Keluhan awal', { wide: true })}${vitalInputs()}</div><p><button class="btn cta">Kirim ke Antrean Dokter</button></p></form>`;
@@ -143,7 +174,7 @@ Views.farmasi = (el) => {
       box.innerHTML = list.map((r) => `<div class="card" data-r="${r.id}"><div class="between"><div><div class="mono">${esc(r.no_resep)} • Rev ${r.revisi}</div><h3>${esc(r.pasien.nama)}</h3>
         <div class="muted">${esc(r.pasien.no_rm)} • ${umur(r.pasien.tgl_lahir)} th • BB ${esc(r.bb || '-')} kg • ${esc(r.dokter_nama)}</div></div>${chip(r.status)}</div>
         <p>${alergi(r.pasien.alergi) || '<span class="chip">Alergi: tidak tercatat</span>'} ${r.diagnosa.map((d) => `<span class="chip">${esc(d)}</span>`).join(' ')}</p>
-        ${table(['Obat', 'Jumlah', 'Dosis', 'Aturan Pakai', 'Catatan'], r.items.map((i) => [`<b>${esc(i.nama)} ${esc(i.kekuatan)}</b>`, `<span class="mono">${i.jumlah} ${esc(i.sediaan)}</span>`, esc(i.dosis), esc(i.aturan_pakai), esc(i.catatan || '-')]))}
+        ${table(['Obat', 'Jumlah', 'Aturan Pakai'], r.items.map((i) => [`<b>${esc(i.nama)} ${esc(i.kekuatan)}</b>`, `<span class="mono">${i.jumlah} ${esc(i.sediaan)}</span>`, esc(signa(i))]))}
         ${r.catatan_farmasi ? `<p><b>Catatan farmasi:</b> ${esc(r.catatan_farmasi)}</p>` : ''}
         ${farmasi && ['DIKIRIM', 'DIVERIFIKASI'].includes(r.status) ? '<p><label>Catatan farmasi (wajib jika dikembalikan)<textarea name="catatan"></textarea></label></p>' : ''}
         <div class="row">${farmasi && r.status === 'DIKIRIM' ? btn('verifyResep', r.id, 'Verifikasi') : ''}${farmasi && r.status === 'DIVERIFIKASI' ? btn('serahkanResep', r.id, 'Serahkan Obat', 'cta') : ''}
@@ -174,24 +205,25 @@ Views.cetak = (el) => {
   on(el, 'print', () => window.print());
   const box = $('[data-doc]', el);
   load(box, () => api('getPrintData', query), (d) => {
+    if (d.jenis === 'ringkasan') { box.innerHTML = ringkasanHtml(d); return; }
+    if (d.jenis === 'resep') { box.innerHTML = resepHtml(d); return; }
     const items = d.resep ? d.resep.items : [];
     if (d.jenis === 'etiket') {
-      box.innerHTML = items.map((i) => `<div class="paper etiket"><b>${esc(d.kop.nama)}</b><br>${esc(d.pasien.no_rm)} • ${tgl(d.tanggal)}<br><b>${esc(d.pasien.nama)}</b><br>${esc(i.nama)} ${esc(i.kekuatan)} (${i.jumlah} ${esc(i.sediaan)})<br>Dosis: ${esc(i.dosis)}<br>Aturan: <b>${esc(i.aturan_pakai)}</b></div>`).join('');
+      box.innerHTML = items.map((i) => `<div class="paper etiket"><b>${esc(d.kop.nama)}</b><br>${esc(d.pasien.no_rm)} • ${tgl(d.tanggal)}<br><b>${esc(d.pasien.nama)}</b><br>${esc(i.nama)} ${esc(i.kekuatan)} (${i.jumlah} ${esc(i.sediaan)})<br><b>${esc(i.dosis)}</b><br>${esc([i.aturan_pakai, i.cara, i.catatan].filter(Boolean).join(', '))}</div>`).join('');
       return;
     }
-    const rx = items.map((i) => `<p><b>R/</b> ${esc(i.nama)} ${esc(i.kekuatan)} ${esc(i.sediaan)} — No. ${i.jumlah}<br>Dosis ${esc(i.dosis)} • ${esc(i.aturan_pakai)}${i.catatan ? ' • ' + esc(i.catatan) : ''}</p>`).join('') || '<p>-</p>';
+    const rx = items.map((i) => `<p><b>R/</b> ${esc(namaObat(i))} No. ${i.jumlah}<br>${esc(signa(i))}</p>`).join('') || '<p>-</p>';
     const diag = (d.diagnosa || []).map((x) => `<p>${esc(x.kode_icd10)} — ${esc(x.nama)} (${x.jenis})</p>`).join('') || '<p>-</p>';
     const rujuk = d.rujukan ? `<h3>Rujukan</h3><p>${d.rujukan.ya ? 'Ya. ' + esc(d.rujukan.catatan) : 'Tidak'}</p>` : '';
     let isi = '';
-    if (d.jenis === 'resep') isi = `${d.pasien.alergi ? `<p><b>Alergi:</b> ${esc(d.pasien.alergi)}</p>` : ''}${rx}`;
-    if (d.jenis === 'resume') isi = `<h3>Diagnosa</h3>${diag}<h3>Terapi</h3>${d.resep ? rx : '<p>Resep menunggu verifikasi farmasi.</p>'}${rujuk}`;
+    if (d.jenis === 'resume') isi = `<h3>Diagnosa</h3>${diag}<h3>Terapi</h3>${d.resep ? rx : '<p>Resep menunggu verifikasi farmasi.</p>'}${d.nonfarmakologi ? `<h3>Terapi nonfarmakologi</h3><p>${esc(d.nonfarmakologi)}</p>` : ''}${rujuk}`;
     if (d.jenis === 'rme') {
       const s = d.soap || {};
-      isi = `<h3>Tanda vital</h3><p>${esc(vitalText(d.vital)) || '-'}</p><h3>SOAP</h3>${['subjective', 'objective', 'assessment', 'plan'].map((k) => `<p><b>${k[0].toUpperCase()}:</b> ${esc(s[k])}</p>`).join('')}<h3>Diagnosa ICD-10</h3>${diag}<h3>Resep</h3>${rx}${rujuk}<h3>Adendum</h3>${d.adendum.map((a) => `<p>${jam(a.created_at)} — ${esc(a.alasan)}: ${esc(a.isi)}</p>`).join('') || '<p>Tidak ada</p>'}`;
+      isi = `<h3>Tanda vital</h3><p>${esc(vitalText(d.vital)) || '-'}</p><h3>Subjective</h3><p>${esc(s.subjective || '-')}</p><h3>Objective</h3><p>${esc(s.objective || '-')}</p><h3>Assessment</h3><p>${esc([s.assessment, s.catatan_assessment].filter(Boolean).join('\n') || '-')}</p><h3>Plan</h3><p>${esc(s.plan || '-')}</p>${s.nonfarmakologi ? `<p><b>Nonfarmakologi:</b> ${esc(s.nonfarmakologi)}</p>` : ''}${d.resep && d.resep.revisi > 1 ? `<h3>Resep revisi ${d.resep.revisi} (berlaku)</h3>${rx}` : ''}${rujuk}<h3>Adendum</h3>${d.adendum.map((a) => `<p>${jam(a.created_at)} — ${esc(a.alasan)}: ${esc(a.isi)}</p>`).join('') || '<p>Tidak ada</p>'}`;
     }
-    const judul = { resep: 'RESEP', resume: 'RESUME MEDIS', rme: 'REKAM MEDIS' }[d.jenis];
+    const judul = { resume: 'RESUME MEDIS', rme: 'REKAM MEDIS' }[d.jenis];
     box.innerHTML = `<div class="paper"><div class="kop"><h2>${esc(d.kop.nama)}</h2>${esc(d.kop.alamat)} ${d.kop.telepon ? '• Telp ' + esc(d.kop.telepon) : ''}</div>
-      <h3>${judul}${d.jenis === 'resep' && d.resep ? ' ' + esc(d.resep.no_resep) : ''}</h3>
+      <h3>${judul}</h3>
       <p><b>${esc(d.pasien.nama)}</b> (${esc(d.pasien.no_rm)}) • ${d.pasien.jk} • ${umur(d.pasien.tgl_lahir)} th • BB ${esc(d.bb || '-')} kg<br>Tanggal: ${tgl(d.tanggal)}</p><hr>${isi}
       <div class="sign">Dokter Pemeriksa,<br><br><br><br><b>${esc(d.dokter.nama)}</b><br>SIP: ${esc(d.dokter.no_sip)}</div></div>`;
   });
@@ -220,10 +252,16 @@ function masterForm(type, row, done) {
 function picker(box, type, label, pick) {
   box.innerHTML = `<div class="row" style="flex-wrap:nowrap"><input aria-label="${label}" placeholder="${label}"><button type="button" class="btn ghost">Cari</button></div><div></div>`;
   const input = $('input', box), out = box.lastElementChild;
-  const cari = () => load(out, () => api('listMaster', { type, q: input.value, limit: 20 }), (list) => {
+  // Disaring di browser dari katalog, jadi hasil muncul saat mengetik.
+  const cari = () => load(out, async () => {
+    const q = input.value.trim().toLowerCase();
+    return (await getKatalog())[type].filter((x) => !q || [x.kode_icd10, x.nama, x.kekuatan].join(' ').toLowerCase().includes(q)).slice(0, 20);
+  }, (list) => {
     out.innerHTML = list.map((x, i) => `<div class="item between"><span>${esc(type === 'obat' ? `${x.nama} ${x.kekuatan} ${x.sediaan}` : `${x.kode_icd10} — ${x.nama}`)} ${x.verifikasi === 'BELUM_DIVERIFIKASI' ? chip(x.verifikasi) : ''}</span>${btn('pick', i, 'Pilih')}</div>`).join('');
     on(out, 'pick', (i) => { pick(list[Number(i)]); out.innerHTML = ''; input.value = ''; });
   }, 'Tidak ditemukan');
+  let jeda;
+  input.oninput = (e) => { e.stopPropagation(); clearTimeout(jeda); jeda = setTimeout(() => { if (input.value.trim().length >= 2) cari(); else { out.ticket = (out.ticket || 0) + 1; out.innerHTML = ''; } }, 200); };
   $('button', box).onclick = cari;
   input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); cari(); } };
 }

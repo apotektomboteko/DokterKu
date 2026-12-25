@@ -58,6 +58,15 @@ main{flex:1;min-width:0;padding:28px;max-width:1280px}
 .paper{background:#fff;color:#000;max-width:720px;margin:0 auto;padding:32px;border:1px solid #bbb}
 .paper .kop{text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:14px}.paper .sign{margin:36px 0 0 auto;width:240px;text-align:center}.paper p{white-space:pre-wrap;margin:6px 0}
 .etiket{width:8cm;border:1px solid #000;padding:10px;margin:0 auto 10px;break-inside:avoid}
+textarea[readonly]{background:#fff;border-style:dashed}
+.side .brand small{font:600 12px "Plus Jakarta Sans",sans-serif;opacity:.75}
+.visit{border-bottom:1px solid var(--line);padding:4px 0}.visit:last-child{border:0}
+.visit summary{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:start;cursor:pointer;padding:10px 0;min-height:44px}
+.soap{white-space:pre-wrap;margin:8px 0;overflow-wrap:anywhere}
+.kop-line{display:flex;justify-content:space-between;gap:12px;font-size:12px;text-align:left;flex-wrap:wrap}
+.paper h2.judul{text-align:center;margin:8px 0 0}.kanan{text-align:right}
+.rx{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:6px;margin:16px 0;break-inside:avoid}.sig{padding-left:6px}
+.identitas{display:grid;grid-template-columns:120px minmax(0,1fr);border-top:2px solid #000;padding-top:8px;margin:28px 0 0}.identitas dt{font-weight:700}.identitas dd{margin:0}
 @media (max-width:1023px){
  .side{position:fixed;z-index:40;left:0;transform:translateX(-100%);transition:transform .2s}
  .open .side{transform:none}.open .shade{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:35}
@@ -79,7 +88,12 @@ main{flex:1;min-width:0;padding:28px;max-width:1280px}
  .login .box{grid-template-columns:minmax(0,1fr)}.login .art,.login form{padding:20px}
  .paper{padding:16px}
 }
+@media (max-width:767px){
+ .paper .ringkas thead{display:none}.paper .ringkas td::before{content:none}.paper .ringkas td{display:block;text-align:left}
+ .visit summary{grid-template-columns:minmax(0,1fr) auto}.visit summary>.mono{grid-column:1/-1}
+}
 @media print{
+ .paper .ringkas{display:table;font-size:11px}.paper .ringkas thead{display:table-header-group}.paper .ringkas tbody{display:table-row-group}.paper .ringkas tr{display:table-row;background:none}.paper .ringkas td,.paper .ringkas th{display:table-cell;width:auto;text-align:left;border:1px solid #000;padding:4px;vertical-align:top}
  body{background:#fff}.side,.top,.bottom,.noprint,#toast,#modal{display:none!important}
  main{padding:0;max-width:none}.paper{border:0;max-width:none;padding:0}
 }

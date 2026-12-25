@@ -53,7 +53,7 @@ async function handle(req, res) {
     const r = await gas('login', { username, password_hash: hash(password, s.data.salt) });
     if (!r.ok) return r;
     setCookie(req, res, r.data.token, 12 * 3600);
-    return { ok: true, data: { user: r.data.user } };
+    return { ok: true, data: { user: r.data.user, kop: r.data.kop } };
   }
 
   if (!token) return { ok: false, code: 'AUTH-EXPIRED', message: 'Silakan masuk.' };

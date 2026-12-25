@@ -2,6 +2,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VERSI = '1.2';
 const state = { user: null, kop: {}, view: 'dashboard', params: {}, dirty: false };
 const Views = {};
 
@@ -19,14 +20,32 @@ const MENU = {
 const LABEL = { dashboard: 'Dashboard', pendaftaran: 'Pendaftaran', antrean: 'Antrean', periksa: 'Periksa', riwayat: 'Riwayat', farmasi: 'Farmasi', master: 'Master Data', pengguna: 'Pengguna', audit: 'Audit Log' };
 const svg = (n) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${ICON[n] || ''}"/></svg>`;
 
+const BACA = ['me', 'getKatalog', 'getDashboard', 'listAntrean', 'searchPasien', 'getKunjungan', 'getRiwayat', 'getPrintData', 'listResep', 'listMaster', 'listUsers', 'listAudit', 'suggestObat', 'startPeriksa'];
+const memo = new Map();   // tampilan terakhir, hanya di memori tab ini
+let katalog = null;
+function lupakan() { memo.clear(); }
+function getKatalog() {
+  if (!katalog || Date.now() - katalog.at > 5 * 60000) {
+    const p = api('getKatalog');
+    katalog = { p, at: Date.now() };
+    p.catch(() => { katalog = null; });
+  }
+  return katalog.p;
+}
+
 async function api(action, payload = {}) {
+  if (!BACA.includes(action) || action === 'startPeriksa') lupakan();
+  if (['saveDiagnosa', 'saveObat', 'saveMapping', 'importCsv', 'verifyMaster', 'saveUser', 'login', 'logout'].includes(action)) katalog = null;
   let r;
   try {
     const res = await fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, payload }) });
     r = await res.json();
   } catch (e) { r = { ok: false, code: 'JARINGAN', message: 'Tidak dapat terhubung. Periksa koneksi internet.' }; }
-  if (r.ok) return r.data;
-  if (r.code === 'AUTH-EXPIRED' && state.user) { state.user = null; state.dirty = false; $('#modal').innerHTML = ''; showLogin(r.message); }
+  if (r.ok) {
+    if (['saveDiagnosa', 'saveObat', 'saveMapping', 'importCsv', 'verifyMaster', 'saveUser'].includes(action)) katalog = null;
+    return r.data;
+  }
+  if (r.code === 'AUTH-EXPIRED' && state.user) { state.user = null; state.dirty = false; lupakan(); katalog = null; $('#modal').innerHTML = ''; showLogin(r.message); }
   const err = new Error(r.message);
   err.code = r.code;
   throw err;
@@ -46,19 +65,27 @@ async function run(btn, fn, okMsg) {
   finally { if (btn) btn.disabled = false; }
 }
 
-/** Loading, Error, Empty, Success untuk satu wadah. */
-async function load(el, fetcher, render, empty) {
-  el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+/** Loading, Error, Empty, Success. Dengan `key`, data terakhir tampil dulu lalu diperbarui di belakang. */
+async function load(el, fetcher, render, empty, key) {
   const ticket = (el.ticket = (el.ticket || 0) + 1);
+  const show = (data) => {
+    if (empty && (!data || (Array.isArray(data) && !data.length))) el.innerHTML = `<div class="card state">${esc(empty)}</div>`;
+    else render(data, el);
+  };
+  const old = key && memo.get(key);
+  if (old) show(JSON.parse(old));
+  else el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
   try {
     const data = await fetcher();
     if (ticket !== el.ticket || !el.isConnected) return;
-    if (empty && (!data || (Array.isArray(data) && !data.length))) el.innerHTML = `<div class="card state">${esc(empty)}</div>`;
-    else render(data, el);
+    const json = JSON.stringify(data);
+    if (key) memo.set(key, json);
+    if (json !== old) show(data);
   } catch (e) {
     if (ticket !== el.ticket || !el.isConnected) return;
+    if (old) { toast(`${e.code}: data belum diperbarui`, true); return; }
     el.innerHTML = `<div class="card state"><h3>Gagal memuat (${esc(e.code)})</h3><p>${esc(e.message)}</p><button class="btn">Coba Lagi</button></div>`;
-    $('button', el).onclick = () => load(el, fetcher, render, empty);
+    $('button', el).onclick = () => load(el, fetcher, render, empty, key);
   }
 }
 
@@ -117,7 +144,7 @@ function render() {
   const menu = MENU[u.role];
   const nav = menu.map((v) => `<button class="nav ${v === state.view ? 'on' : ''}" data-v="${v}">${svg(v)}<span>${LABEL[v]}</span></button>`).join('');
   $('#app').innerHTML = `<div class="shell"><div class="shade"></div>
-    <nav class="side"><div class="brand">DokterKu</div>${nav}<div class="who"><b>${esc(u.nama)}</b><br>${u.role}${u.no_sip ? ' • SIP ' + esc(u.no_sip) : ''}<br><button class="btn ghost" data-out style="margin-top:8px">Keluar</button></div></nav>
+    <nav class="side"><div class="brand">DokterKu <small>v${VERSI}</small></div>${nav}<div class="who"><b>${esc(u.nama)}</b><br>${u.role}${u.no_sip ? ' • SIP ' + esc(u.no_sip) : ''}<br><button class="btn ghost" data-out style="margin-top:8px">Keluar</button></div></nav>
     <div class="top noprint"><button class="btn ghost" data-menu aria-label="Buka menu">☰ Menu</button><b>DokterKu</b></div>
     <main id="view-${state.view}"></main>
     <div class="bottom">${menu.map((v) => `<button class="${v === state.view ? 'on' : ''}" data-v="${v}">${svg(v)}${LABEL[v].split(' ')[0]}</button>`).join('')}</div></div>`;
@@ -128,13 +155,14 @@ function render() {
   $('[data-out]').onclick = async () => {
     if (state.dirty && !confirm('Perubahan belum disimpan. Tetap keluar?')) return;
     await run(null, () => api('logout'));
-    state.user = null; state.dirty = false; showLogin();
+    state.user = null; state.dirty = false; lupakan(); katalog = null; showLogin();
   };
   Views[state.view]($('main'));
+  if (state.kop.versi !== VERSI) toast('Apps Script belum versi ' + VERSI + '. Perbarui lalu Deploy New version.', true);
 }
 
 function showLogin(msg) {
-  $('#app').innerHTML = `<div class="login" id="view-login"><div class="box"><div class="art"><h1>DokterKu</h1><p>Rekam medis, antrean, dan farmasi praktik mandiri.</p><img src="klinik.jpg" alt="Ilustrasi klinik"><p class="muted">Prototipe, gunakan data dummy.</p></div>
+  $('#app').innerHTML = `<div class="login" id="view-login"><div class="box"><div class="art"><h1>DokterKu</h1><p>Rekam medis, antrean, dan farmasi praktik mandiri.</p><img src="klinik.jpg" alt="Ilustrasi klinik"><p class="muted">Prototipe v${VERSI}, gunakan data dummy.</p></div>
   <form novalidate><h2>Masuk Klinik</h2><div class="error" ${msg ? '' : 'hidden'}>${esc(msg)}</div>
   <label>Username<input name="username" autocomplete="username" autocapitalize="none"></label>
   <label>Password<input name="password" type="password" autocomplete="current-password"></label>
@@ -147,17 +175,18 @@ function showLogin(msg) {
     const b = $('button', form), box = $('.error', form);
     b.disabled = true; box.hidden = true;
     try {
-      await api('login', { username: form.elements.username.value, password: form.elements.password.value });
-      await start();
+      masuk(await api('login', { username: form.elements.username.value, password: form.elements.password.value }));
     } catch (err) {
       box.textContent = `${err.code}: ${err.message}`; box.hidden = false; b.disabled = false;
     }
   };
 }
 
-async function start() {
-  const r = await api('me');
+function masuk(r) {
   state.user = r.user; state.kop = r.kop; state.view = 'dashboard'; state.params = {};
+  lupakan();
   render();
+  getKatalog().catch(() => {});   // siapkan di belakang layar
 }
+async function start() { masuk(await api('me')); }
 window.addEventListener('beforeunload', (e) => { if (state.dirty) e.preventDefault(); });
